@@ -28,13 +28,13 @@ pub fn number(key: PCWSTR, name: PCWSTR) -> Option<u32> { unsafe {
 
 const RUN: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 fn start_line() -> String { format!("\"{}\" --quiet", std::env::current_exe().unwrap_or_default().display()) }
-fn starts() -> bool { unsafe {
+pub fn starts() -> bool { unsafe {
     let mut text = [0u16; 1024];
     let mut n = 2048u32;
     RegGetValueW(HKEY_CURRENT_USER, RUN, &HSTRING::from(NAME), RRF_RT_REG_SZ, None, Some(text.as_mut_ptr() as *mut _), Some(&mut n)).is_ok()
         && String::from_utf16_lossy(&text[..(n as usize / 2).saturating_sub(1)]) == start_line()
 } }
-fn set_starts(on: bool) { unsafe {
+pub fn set_starts(on: bool) { unsafe {
     if crate::shot::pretended().is_some() { return }
     if on {
         let line: Vec<u16> = start_line().encode_utf16().chain([0]).collect();
@@ -227,7 +227,8 @@ unsafe extern "system" fn event(win: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
             _ => {}
         },
         WM_DPICHANGED => { let r: Rect = (*(l.0 as *const RECT)).into(); let _ = SetWindowPos(win, None, r.x, r.y, r.w, r.h, SWP_NOZORDER | SWP_NOACTIVATE); }
-        WM_ACTIVATE => { let _ = InvalidateRect(win, None, false); return DefWindowProcW(win, msg, w, l) }
+        // The menu beside the clock has the same switches.
+        WM_ACTIVATE => { p.config = Config::load(); p.starts = starts(); p.wake(win); let _ = InvalidateRect(win, None, false); return DefWindowProcW(win, msg, w, l) }
         WM_DESTROY => PostQuitMessage(0),
         _ => return DefWindowProcW(win, msg, w, l),
     }

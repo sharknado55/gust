@@ -14,6 +14,7 @@ use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -35,6 +36,8 @@ struct Open {
     drag: Option<((i32, i32), (i32, i32))>, path: Vec<(f32, f32)>,
     windows: Option<Vec<(Rect, Vec<Rect>)>>, over: Rect,
     before: HWND, active: bool,
+    /// When it opened, and how often it had to ask for the front.
+    since: i64, asked: u32,
     // What moves. The first picture is complete without any of it.
     clock: Clock, ticking: bool,
     /// How far above its place the bar still is.
@@ -51,6 +54,7 @@ struct Open {
 pub enum End { Not, Leave(u32), Took(Image), Gone }
 
 const TICK: usize = 1;
+const FRONT: usize = 2;
 
 impl Overlay {
     pub fn new() -> Result<Overlay> { unsafe {
@@ -129,9 +133,9 @@ impl Overlay {
         let shown = keys::now();
         keys::OPEN.store(true, Relaxed);
         if crate::shot::pretended().is_none() {
-            // Windows lets only the program with the last input come forward. An empty one is enough.
-            SendInput(&[INPUT { r#type: INPUT_MOUSE, ..Default::default() }], size_of::<INPUT>() as i32);
-            let _ = SetForegroundWindow(self.window);
+            let _ = ClipCursor(None);
+            forward(self.window, 0);
+            SetTimer(self.window, FRONT, 40, None);
         }
         if let Some(o) = &mut self.open { o.wake(self.window) }
         if let Some(to) = std::env::var_os("GUST_TRACE") {
@@ -164,6 +168,7 @@ impl Overlay {
         cloak(self.window, true);
         unsafe {
             let _ = KillTimer(self.window, TICK);
+            let _ = KillTimer(self.window, FRONT);
             let front = GetForegroundWindow() == self.window;
             let _ = ShowWindow(self.window, SW_HIDE);
             if front && !open.before.is_invalid() { let _ = SetForegroundWindow(open.before); }
@@ -182,7 +187,7 @@ impl Overlay {
         let real = crate::shot::pretended().is_none();
         if o.leaving.is_some() && !matches!(msg, WM_ERASEBKGND | WM_PAINT | WM_TIMER | WM_SETCURSOR) { return (End::Not, None) }
         let end = unsafe { match msg {
-            WM_TIMER => o.tick(window),
+            WM_TIMER => if w.0 == FRONT { o.hold(window) } else { o.tick(window) },
             WM_ERASEBKGND => return (End::Not, Some(LRESULT(1))),
             WM_PAINT => {
                 let mut ps = PAINTSTRUCT::default();
@@ -207,7 +212,7 @@ impl Overlay {
                 return (End::Not, Some(LRESULT(1)));
             }
             WM_ACTIVATE => {
-                if w.0 & 0xFFFF != 0 { o.active = true; End::Not } else if o.active { End::Leave(o.mode) } else { End::Not }
+                if w.0 & 0xFFFF != 0 { o.active = true; End::Not } else if o.active && !o.young() { End::Leave(o.mode) } else { End::Not }
             }
             WM_MOUSEMOVE => { o.moved(window, p); End::Not }
             WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
@@ -243,11 +248,26 @@ impl Overlay {
     }
 }
 
+/// Windows lets only the program with the last input come forward. An empty one is enough, except where a game has locked the
+/// front. Then the overlay joins the input of the game for a moment.
+unsafe fn forward(window: HWND, tries: u32) {
+    SendInput(&[INPUT { r#type: INPUT_MOUSE, ..Default::default() }], size_of::<INPUT>() as i32);
+    if SetForegroundWindow(window).as_bool() && GetForegroundWindow() == window || tries < 2 { return }
+    let game = GetForegroundWindow();
+    let (theirs, ours) = (GetWindowThreadProcessId(game, None), GetCurrentThreadId());
+    if theirs == 0 || theirs == ours || IsHungAppWindow(game).as_bool() { return }
+    if AttachThreadInput(ours, theirs, true).as_bool() {
+        let _ = BringWindowToTop(window);
+        let _ = SetForegroundWindow(window);
+        let _ = AttachThreadInput(ours, theirs, false);
+    }
+}
+
 fn cloak(window: HWND, on: bool) { let v = BOOL::from(on); unsafe { let _ = DwmSetWindowAttribute(window, DWMWA_CLOAK, &v as *const _ as *const _, 4); } }
 
 impl Open {
     fn new(shot: Pic, back: Pic, all: Rect, bar: Rect, scale: f32, mode: u32) -> Open {
-        Open { shot, back, all, bar, scale, mode, hover: None, down: None, drag: None, path: vec![], windows: None, over: Rect::default(), before: HWND::default(), active: false,
+        Open { shot, back, all, bar, scale, mode, hover: None, down: None, drag: None, path: vec![], windows: None, over: Rect::default(), before: HWND::default(), active: false, since: keys::now(), asked: 0,
             clock: Clock::default(), ticking: false, above: Spring::from(if moves() { 1.0 } else { 0.0 }, 0.0, POP), chosen: Drop::new(mode as f32), warm: [Spring::new(0.0, SOFT); 5],
             name_at: Spring::new(0.0, SOFT), name_seen: Spring::new(0.0, SOFT), name: 0, glide: None, leaving: None, dim: 1.0, flash: Rect::default() }
     }
@@ -258,6 +278,26 @@ impl Open {
     fn bar_all(&self) -> Rect { let b = self.bar.grow(self.d(16.0)); Rect { x: b.x - self.d(30.0), w: b.w + self.d(60.0), h: b.h + self.d(30.0), ..b } }
 
     fn wake(&mut self, window: HWND) { if !self.ticking { self.ticking = true; self.clock.stop(); unsafe { SetTimer(window, TICK, 10, None); } } }
+    fn young(&self) -> bool { keys::seconds(keys::now() - self.since) < 1.0 }
+    /// A game in a window without a border may keep the mouse inside it, take the front back or put itself on top again.
+    /// The overlay stays above it, and in the first second it does not give the front away.
+    unsafe fn hold(&mut self, window: HWND) -> End {
+        if self.leaving.is_some() { return End::Not }
+        let front = GetForegroundWindow();
+        if front == window || front == self.before { let _ = ClipCursor(None); }
+        let mut above = GetWindow(window, GW_HWNDPREV).unwrap_or_default();
+        while !above.is_invalid() && above != self.before { above = GetWindow(above, GW_HWNDPREV).unwrap_or_default() }
+        if !above.is_invalid() { let _ = SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
+        if front == window { return End::Not }
+        // Another window, such as Start, came because the user wanted it.
+        if self.active && front != self.before && !front.is_invalid() { return End::Leave(self.mode) }
+        if self.young() {
+            forward(window, self.asked);
+            self.asked += 1;
+            return End::Not;
+        }
+        if self.active { End::Leave(self.mode) } else { End::Not }
+    }
     fn tick(&mut self, window: HWND) -> End {
         let dt = self.clock.tick();
         if let Some((since, _)) = self.leaving {

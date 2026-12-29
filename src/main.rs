@@ -110,7 +110,7 @@ unsafe fn stay(quiet: bool) -> Result<()> {
         keys::listen(main);
         tray(true);
         let _ = WTSRegisterSessionNotification(main, NOTIFY_FOR_THIS_SESSION);
-        SetTimer(main, RENEW, 5 * 60 * 1000, None);
+        SetTimer(main, RENEW, 30 * 1000, None);
         if !quiet { tell(&format!("{NAME} is ready"), "Press Print Screen to snip") }
     }
     if first { config.known = true; let _ = config.save(); if let Some(a) = app() { a.config = config } }
@@ -184,6 +184,7 @@ fn deliver(image: Image, file: bool) {
 }
 
 impl App {
+    fn switches(&self) -> menu::Switches { [self.config.to_folder, self.config.preview, self.config.sound, settings::starts()] }
     fn click(&self) { if self.config.sound { sound::click() } }
     fn preview(&mut self, image: Image, title: &str) {
         if self.config.preview { self.card.show(here(), Some(image), title, "Click to draw on it") }
@@ -232,7 +233,16 @@ fn chosen(what: usize) { unsafe {
         // The menu needs a moment to be gone from the screen.
         1 => later(1, 150), 2 => later(2, 150), 3 => later(1, 3000), 4 => later(1, 10000),
         5 => again(&["--edit".into()]),
-        menu::FOLDER => { a.config.to_folder = !a.config.to_folder; let _ = a.config.save(); a.menu.set_folder(a.config.to_folder) }
+        menu::FOLDER | menu::PREVIEW | menu::SOUND | menu::START => {
+            match what {
+                menu::FOLDER => a.config.to_folder = !a.config.to_folder,
+                menu::PREVIEW => a.config.preview = !a.config.preview,
+                menu::SOUND => { a.config.sound = !a.config.sound; a.click() }
+                _ => settings::set_starts(!settings::starts()),
+            }
+            let _ = a.config.save();
+            a.menu.set(a.switches());
+        }
         7 => { let _ = std::fs::create_dir_all(&a.config.folder); ShellExecuteW(None, w!("open"), &HSTRING::from(a.config.folder.as_os_str()), None, None, SW_SHOWNORMAL); }
         8 => again(&["--settings".into()]),
         9 => { let _ = PostMessageW(a.main, WM_CLOSE, None, None); }
@@ -273,7 +283,7 @@ unsafe extern "system" fn event(window: HWND, msg: u32, w: WPARAM, l: LPARAM) ->
     match msg {
         KEY => asked(w.0, l.0),
         WM_HOTKEY => { keys::PRESSED.store(keys::now(), std::sync::atomic::Ordering::Relaxed); asked(w.0, 1) }
-        TRAY => match l.0 as u32 { WM_LBUTTONUP => later(1, 60), WM_RBUTTONUP => a.menu.show(here(), mouse(), a.config.to_folder), _ => {} },
+        TRAY => match l.0 as u32 { WM_LBUTTONUP => later(1, 60), WM_RBUTTONUP => a.menu.show(here(), mouse(), a.switches()), _ => {} },
         ASK => match w.0 { 0 => again(&["--settings".into()]), 1 => later(1, 60), n => later(1, (n as u32).min(60) * 1000) },
         RELOAD => { let mode = a.config.mode; a.config = Config { mode, ..Config::load() } }
         STATE => return LRESULT(1 | (keys::hooked() as isize) << 1 | (keys::TAKEN.load(std::sync::atomic::Ordering::Relaxed) as isize) << 2),

@@ -4,7 +4,7 @@
 
 A small, very fast screenshot tool for Windows, in place of the built-in one. One exe under 1 MB, about 3 MB of memory while it waits, and it never goes online.
 
-**[Download gust.exe](https://github.com/sharknado55/gust/releases/latest/download/gust.exe)**, start it, and press Print Screen. There is nothing to install. The file is not signed, so Windows may warn at the first start: **More info**, then **Run anyway**. It can start with Windows if you switch that on in its settings.
+**[Download gust.exe](https://github.com/sharknado55/gust/releases/latest/download/gust.exe)**, start it, and press Print Screen. There is nothing to install. The file is not signed, so Windows may warn at the first start: **More info**, then **Run anyway**. It can start with Windows if you switch that on in the menu of its icon.
 
 | Key | What it does |
 |---|---|
@@ -16,9 +16,9 @@ A small, very fast screenshot tool for Windows, in place of the built-in one. On
 
 While snipping: rectangle, freeform, window or full screen (keys 1 to 4, or Tab). Esc or a right click cancels.
 
-Snips go to the clipboard. The icon beside the clock has a switch for saving them to a folder instead, delayed snips, and the settings. A click on the small picture after a snip opens it for drawing: pen, highlighter, eraser, crop, undo, copy, save.
+Snips go to the clipboard. A right click on the icon beside the clock has delayed snips and switches for saving to a folder instead, the preview, the sound and starting with Windows. A click on the small picture after a snip opens it for drawing: pen, highlighter, eraser, crop, undo, copy, save.
 
-While a program that runs as administrator is in front, Windows does not pass keys to Gust, so Win + Shift + S opens the tool of Windows there.
+While a program that runs as administrator is in front, Windows does not pass keys to Gust, so Win + Shift + S opens the tool of Windows there. Some games run that way. Starting Gust as administrator too gets around it.
 
 Made for Windows 10 (tested on 22H2). Not tested on Windows 11.
 
@@ -34,6 +34,6 @@ Windows 11, HDR, more than one real screen (only pretended ones), games in full 
 
 `cargo build --release` gives `target/release/gust.exe`.
 
-`cargo run --release --example drive -- <folder>` tries everything on screens nobody sees. `--example press` measures with the real keys and takes over the screen for two minutes. `--example drag -- <gust.exe>` checks the frame of a quick drag on the real screen.
+`cargo run --release --example drive -- <folder>` tries everything on screens nobody sees. `--example press` measures with the real keys and takes over the screen for two minutes. `--example game` pretends to be a game that gets in the way. `--example drag -- <gust.exe>` checks the frame of a quick drag on the real screen.
 
 Licence: GPL-3.0. The letters are from Google Sans Flex (SIL Open Font License, see `assets/licences`).

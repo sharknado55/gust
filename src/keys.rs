@@ -8,6 +8,7 @@ use windows::Win32::Foundation::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 use windows::Win32::System::Threading::*;
+use windows::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -46,10 +47,16 @@ pub fn listen(main: HWND) {
         let hook = || GetModuleHandleW(None).and_then(|me| SetWindowsHookExW(WH_KEYBOARD_LL, Some(key), me, 0));
         let mut at = hook();
         let _ = ready.send(if at.is_ok() { GetCurrentThreadId() } else { 0 });
+        // Games set hooks of their own when they come to the front, and some keep keys for themselves. The newest hook is
+        // asked first, so ours is set anew with every change of the window in front, and once more after the game had its turn.
+        SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(front), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+        let mut soon = 0;
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
             match msg.message {
-                // Windows drops a hook without a word when it once was too slow, so it is set anew now and then.
+                FRONT => { if soon != 0 { let _ = KillTimer(None, soon); } soon = SetTimer(None, 0, 1500, None); again() }
+                WM_TIMER => { let _ = KillTimer(None, msg.wParam.0); soon = 0; again() }
+                // Windows drops a hook without a word when it was too slow, as in a busy game, so it is set anew now and then.
                 HOOK => { if let Ok(new) = hook() { if let Ok(old) = at { let _ = UnhookWindowsHookEx(old); } at = Ok(new) } }
                 NUDGE => nudge(),
                 _ => {}
@@ -62,6 +69,8 @@ pub fn listen(main: HWND) {
 
 const HOOK: u32 = WM_APP + 1;
 const NUDGE: u32 = WM_APP + 2;
+const FRONT: u32 = WM_APP + 3;
+unsafe extern "system" fn front(_: HWINEVENTHOOK, _: u32, _: HWND, _: i32, _: i32, _: u32, _: u32) { let _ = PostThreadMessageW(GetCurrentThreadId(), FRONT, WPARAM(0), LPARAM(0)); }
 pub fn again() { let t = THREAD.load(Relaxed); if t != 0 { unsafe { let _ = PostThreadMessageW(t, HOOK, WPARAM(0), LPARAM(0)); } } }
 
 /// Presses a key that does nothing. Otherwise Windows would see Win or Alt pressed alone and open Start or a menu.

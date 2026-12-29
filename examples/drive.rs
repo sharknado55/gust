@@ -39,6 +39,8 @@ fn main() {
     let start = |args: &[&str]| Command::new(&exe).args(args).env("GUST_HOME", &home).env("GUST_SCREENS", &screens).spawn().unwrap();
     let mut gust = start(&["--quiet"]);
     let main = find(w!("GustMainTest"), None);
+    // Three windows have this class. The one that is wanted lies on top once the start is over.
+    rest(500);
     let over = find(w!("GustOverlay"), Some(gust.id()));
     rest(300);
     let s: Vec<f32> = screens.split(';').next().unwrap().split(',').map(|n| n.parse().unwrap()).collect();
@@ -80,17 +82,23 @@ fn main() {
     println!("files after a snip to the folder: {}", fs::read_dir(home.join("Screenshots")).map_or(0, |d| d.count()));
     click(w, (200.0 * k) as i32, (110.0 * k) as i32);
     post(w, WM_CLOSE, 0, LPARAM(0)); let _ = set.wait();
-    // The menu of the icon: down to the switch, over with Enter and back, then Esc.
+    // The menu of the icon: down to the first switch, over with Enter and back, then Esc.
     post(main, WM_APP + 2, 1, LPARAM(WM_RBUTTONUP as isize)); rest(400);
     let menu = find(w!("GustMenu"), Some(gust.id()));
     let shown = || unsafe { IsWindowVisible(menu).as_bool() };
     println!("menu open: {}", shown());
-    for _ in 0..6 { post(menu, WM_KEYDOWN, 0x28, LPARAM(0)) }
+    for _ in 0..7 { post(menu, WM_KEYDOWN, 0x28, LPARAM(0)) }
     post(menu, WM_KEYDOWN, 0x0D, LPARAM(0)); rest(500); dump(3, "menu.png");
     let folder = || fs::read_to_string(home.join("settings.txt")).unwrap_or_default().lines().find(|l| l.contains("folder")).unwrap_or("").to_string();
     println!("switched on: {}", folder());
-    click(menu, (100.0 * k) as i32, (8.0 + 4.0 * 36.0 + 13.0 + 36.0 + 18.0) as i32 * k as i32); rest(300);
+    click(menu, (100.0 * k) as i32, ((8.0 + 6.0 * 36.0 + 2.0 * 13.0 + 18.0) * k) as i32); rest(300);
     println!("switched off by a click: {}, still open: {}", folder(), shown());
+    let set_to = |name: &str| fs::read_to_string(home.join("settings.txt")).unwrap_or_default().lines().find(|l| l.starts_with(name)).unwrap_or("").to_string();
+    for (i, name) in ["preview", "sound"].iter().enumerate() {
+        let y = ((8.0 + (7 + i) as f32 * 36.0 + 2.0 * 13.0 + 18.0) * k) as i32;
+        let was = set_to(name); click(menu, (100.0 * k) as i32, y); let now = set_to(name); click(menu, (100.0 * k) as i32, y);
+        println!("{was}, clicked {now}, again {}", set_to(name));
+    }
     post(menu, WM_KEYDOWN, 0x1B, LPARAM(0)); rest(400); println!("menu closed by Esc: {}", !shown());
     post(main, WM_APP + 2, 1, LPARAM(WM_RBUTTONUP as isize)); rest(300);
     click(menu, (100.0 * k) as i32, (26.0 * k) as i32); rest(500); post(over, WM_KEYDOWN, 0x46, LPARAM(0)); done("full through the menu");

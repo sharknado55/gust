@@ -15,17 +15,24 @@ const MOVE: usize = 1;
 /// The mouse is no longer over the window.
 const LEFT: u32 = 0x02A3;
 /// A number for each thing to do, its name and its key. 0 is a line between groups.
-const ITEMS: [(usize, &str, &str); 11] = [(1, "Snip", "PrtScn"), (2, "Full screen", "Ctrl + PrtScn"), (3, "Snip in 3 seconds", ""), (4, "Snip in 10 seconds", ""), (0, "", ""),
-    (5, "Draw on the copied picture", ""), (FOLDER, "Save to a folder", ""), (7, "Open the folder", ""), (0, "", ""), (8, "Settings", ""), (9, "Quit", "")];
+const ITEMS: [(usize, &str, &str); 15] = [(1, "Snip", "PrtScn"), (2, "Full screen", "Ctrl + PrtScn"), (3, "Snip in 3 seconds", ""), (4, "Snip in 10 seconds", ""), (0, "", ""),
+    (5, "Draw on the copied picture", ""), (7, "Open the folder", ""), (0, "", ""),
+    (FOLDER, "Save to a folder", ""), (PREVIEW, "Show a preview", ""), (SOUND, "Sound", ""), (START, "Start with Windows", ""), (0, "", ""), (8, "Settings", ""), (9, "Quit", "")];
 pub const FOLDER: usize = 6;
+pub const PREVIEW: usize = 10;
+pub const SOUND: usize = 11;
+pub const START: usize = 12;
+/// The things that are switches, in the order `show` and `set` take them.
+const SWITCHES: [usize; 4] = [FOLDER, PREVIEW, SOUND, START];
+pub type Switches = [bool; 4];
 
-pub struct Menu { pub window: HWND, open: bool, leaving: bool, folder: bool, at: Rect, scale: f32, over: Option<usize>, clock: Clock, seen: Spring, light: Spring, place: Spring, knob: Spring }
+pub struct Menu { pub window: HWND, open: bool, leaving: bool, at: Rect, scale: f32, over: Option<usize>, clock: Clock, seen: Spring, light: Spring, place: Spring, knobs: [Spring; 4] }
 
 impl Menu {
     pub fn new() -> Result<Menu> { unsafe {
         let window = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED, w!("GustMenu"), w!("Gust"), WS_POPUP, 0, 0, 0, 0, None, None, None, None)?;
         let still = || Spring::new(0.0, SOFT);
-        Ok(Menu { window, open: false, leaving: false, folder: false, at: Rect::default(), scale: 1.0, over: None, clock: Clock::default(), seen: still(), light: still(), place: still(), knob: still() })
+        Ok(Menu { window, open: false, leaving: false, at: Rect::default(), scale: 1.0, over: None, clock: Clock::default(), seen: still(), light: still(), place: still(), knobs: [still(); 4] })
     } }
     fn d(&self, n: f32) -> i32 { (n * self.scale).round() as i32 }
     /// Where an item is, seen from the corner of the menu.
@@ -34,7 +41,7 @@ impl Menu {
         Rect::new(self.d(8.0), self.d(y), self.at.w - 2 * self.d(8.0), self.d(if ITEMS[i].0 == 0 { 13.0 } else { 36.0 }))
     }
 
-    pub fn show(&mut self, screen: Screen, p: (i32, i32), folder: bool) {
+    pub fn show(&mut self, screen: Screen, p: (i32, i32), on: Switches) {
         self.scale = screen.scale;
         self.at.w = self.d(272.0);
         self.at.h = self.row(ITEMS.len() - 1).bottom() + self.d(8.0);
@@ -43,8 +50,7 @@ impl Menu {
         let y = if p.1 - gap - h >= screen.work.y { p.1 - gap - h } else { p.1 + gap };
         self.at.x = (p.0 - w / 2).min(screen.work.right() - w - edge).max(screen.work.x + edge);
         self.at.y = y.min(screen.work.bottom() - h - edge).max(screen.work.y + edge);
-        self.folder = folder;
-        self.knob.jump(folder as i32 as f32);
+        for (k, on) in self.knobs.iter_mut().zip(on) { k.jump(on as i32 as f32) }
         self.over = None;
         self.light.jump(0.0);
         self.seen = Spring::from(0.0, 1.0, SOFT);
@@ -66,7 +72,7 @@ impl Menu {
     }
     fn leave(&mut self) { if self.open && !self.leaving { self.leaving = true; self.seen.goal = 0.0; self.wake() } }
     fn wake(&mut self) { unsafe { SetTimer(self.window, MOVE, 10, None); } }
-    pub fn set_folder(&mut self, on: bool) { self.folder = on; self.knob.goal = on as i32 as f32; self.wake() }
+    pub fn set(&mut self, on: Switches) { for (k, on) in self.knobs.iter_mut().zip(on) { k.goal = on as i32 as f32 } self.wake() }
 
     fn go(&mut self, to: Option<usize>) {
         if to == self.over { return }
@@ -97,8 +103,8 @@ impl Menu {
                 let w = text::width(key, 12.0 * s, PLAIN).ceil() as i32 + 1;
                 text::write(&mut b, key, Rect { x: inner.right() - w, w, ..r }, 12.0 * s, PLAIN, look::quiet(), How::Left);
             }
-            if *id == FOLDER {
-                let on = self.knob.at.clamp(0.0, 1.0);
+            if let Some(n) = SWITCHES.iter().position(|s| s == id) {
+                let on = self.knobs[n].at.clamp(0.0, 1.0);
                 let (w, h) = (self.d(34.0), self.d(20.0));
                 let k = Rect::new(inner.right() - w, r.y + (r.h - h) / 2, w, h);
                 b.round(k, h as f32, ink, 50 + (on * 205.0) as u32);
@@ -124,8 +130,8 @@ impl Menu {
     fn choose(&mut self, i: Option<usize>) -> usize {
         let Some(i) = i.filter(|_| !self.leaving) else { return 0 };
         let id = ITEMS[i].0;
-        // The switch stays in view, everything else goes away at once and is not in the way of a snip.
-        if id != 0 && id != FOLDER { self.hide() }
+        // A switch stays in view, everything else goes away at once and is not in the way of a snip.
+        if id != 0 && !SWITCHES.contains(&id) { self.hide() }
         id
     }
     pub fn event(&mut self, msg: u32, w: WPARAM, l: LPARAM) -> (usize, Option<LRESULT>) {
@@ -136,7 +142,7 @@ impl Menu {
         match msg {
             WM_TIMER => {
                 let dt = self.clock.tick();
-                let on = self.seen.step(dt) | self.light.step(dt) | self.place.step(dt) | self.knob.step(dt);
+                let on = self.seen.step(dt) | self.light.step(dt) | self.place.step(dt) | self.knobs.iter_mut().fold(false, |on, k| on | k.step(dt));
                 if self.leaving && self.seen.at < 0.02 { self.hide(); return (0, Some(LRESULT(0))) }
                 if on { self.frame() } else { self.clock.stop(); unsafe { let _ = KillTimer(self.window, MOVE); } }
             }
