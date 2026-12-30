@@ -20,7 +20,7 @@ Snips go to the clipboard. A right click on the icon beside the clock has delaye
 
 While a program that runs as administrator is in front, Windows does not pass keys to Gust, so Win + Shift + S opens the tool of Windows there. Some games run that way. Starting Gust as administrator too gets around it.
 
-Made for Windows 10 (tested on 22H2). Not tested on Windows 11.
+Made for Windows 10 and 11. Tested on real PCs with both, with several monitors, and with a game in full screen.
 
 ## How fast
 
@@ -28,7 +28,7 @@ From the key to the darkened screen, over 50 presses of Print Screen: usually 14
 
 ## Not tested yet
 
-Windows 11, HDR, more than one real screen (only pretended ones), games in full screen, touch and pen.
+HDR, touch and pen.
 
 ## Build
 
