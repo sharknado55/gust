@@ -105,7 +105,26 @@ fn main() {
     // The editor, opened through the card.
     snip(); drag(over, &[(ox + 100, oy + 100), (ox + 900, oy + 600)]); rest(300);
     let card = find(w!("GustCard"), Some(gust.id()));
-    post(card, WM_LBUTTONUP, 0, at(20, 20)); rest(300);
+    // A small drag goes back, a long one or a quick one to the right or down sends it away, and so does the cross.
+    let there = || unsafe { let mut r = RECT::default(); let _ = GetWindowRect(card, &mut r); (IsWindowVisible(card).as_bool(), r.left, r.top) };
+    let pull = |dx: i32, dy: i32, slow: u64| {
+        let (_, x, y) = there();
+        post(card, WM_LBUTTONDOWN, 1, at(60, 40));
+        for i in 1..=10 { let (_, nx, ny) = there(); post(card, WM_MOUSEMOVE, 1, at(x + 60 + dx * i / 10 - nx, y + 40 + dy * i / 10 - ny)); rest(slow) }
+        if slow > 20 { rest(250) }
+        let (_, nx, ny) = there();
+        println!("pulled by {dx},{dy}: it moved {},{}", nx - x, ny - y);
+        post(card, WM_LBUTTONUP, 0, at(x + 60 + dx - nx, y + 40 + dy - ny)); rest(700);
+        let (on, nx, ny) = there();
+        println!("  then {}", if on { format!("back at {},{}", nx - x, ny - y) } else { "gone".into() });
+    };
+    let again = || { post(over, WM_KEYDOWN, 0x1B, LPARAM(0)); rest(300); snip(); drag(over, &[(ox + 100, oy + 100), (ox + 900, oy + 600)]); rest(500) };
+    rest(300); pull(30, 0, 30); pull(0, 25, 30); pull(-200, -100, 30);
+    pull((140.0 * k) as i32, 0, 30); again(); pull(0, (60.0 * k) as i32, 30); again(); pull((70.0 * k) as i32, 0, 8); again();
+    let cross = at(((336.0 - 24.0) * k) as i32, (24.0 * k) as i32);
+    post(card, WM_MOUSEMOVE, 0, cross); rest(400); dump(1, "cross.png");
+    post(card, WM_LBUTTONDOWN, 1, cross); post(card, WM_LBUTTONUP, 0, cross); rest(500); println!("gone by the cross: {}", !there().0); again();
+    post(card, WM_LBUTTONDOWN, 1, at(20, 20)); post(card, WM_LBUTTONUP, 0, at(20, 20)); rest(300);
     let e = find(w!("GustEditor"), None); rest(300);
     let mut r = RECT::default(); unsafe { GetClientRect(e, &mut r).unwrap() }
     let (w2, h2) = (r.right, r.bottom);

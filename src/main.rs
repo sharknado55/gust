@@ -270,7 +270,7 @@ unsafe extern "system" fn event(window: HWND, msg: u32, w: WPARAM, l: LPARAM) ->
         return back.unwrap_or_else(|| DefWindowProcW(window, msg, w, l));
     }
     if window == a.card.window {
-        let (open, back) = a.card.event(msg, w);
+        let (open, back) = a.card.event(msg, w, l);
         if open { if let Some(i) = a.card.image.take() { edit(&i) } a.card.hide() }
         return back.unwrap_or_else(|| DefWindowProcW(window, msg, w, l));
     }

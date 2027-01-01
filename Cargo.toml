@@ -1,6 +1,6 @@
 [package]
 name = "gust"
-version = "1.0.1"
+version = "1.0.2"
 edition = "2021"
 license = "GPL-3.0-only"
 description = "A small, very fast screenshot tool for Windows"

@@ -16,7 +16,7 @@ A small, very fast screenshot tool for Windows, in place of the built-in one. On
 
 While snipping: rectangle, freeform, window or full screen (keys 1 to 4, or Tab). Esc or a right click cancels.
 
-Snips go to the clipboard. A right click on the icon beside the clock has delayed snips and switches for saving to a folder instead, the preview, the sound and starting with Windows. A click on the small picture after a snip opens it for drawing: pen, highlighter, eraser, crop, undo, copy, save.
+Snips go to the clipboard. A right click on the icon beside the clock has delayed snips and switches for saving to a folder instead, the preview, the sound and starting with Windows. A click on the small picture after a snip opens it for drawing: pen, highlighter, eraser, crop, undo, copy, save. Its cross, or a drag to the right or down, sends it away.
 
 While a program that runs as administrator is in front, Windows does not pass keys to Gust, so Win + Shift + S opens the tool of Windows there. Some games run that way. Starting Gust as administrator too gets around it.
 
